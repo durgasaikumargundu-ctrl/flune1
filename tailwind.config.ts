@@ -81,6 +81,17 @@ export default {
           busy: "rgb(239 68 68)",
           offline: "rgb(156 163 175)",
         },
+        neon: {
+          blue: "hsl(var(--neon-blue) / <alpha-value>)",
+          purple: "hsl(var(--neon-purple) / <alpha-value>)",
+          glow: "hsl(var(--energy-glow) / <alpha-value>)",
+          pulse: "hsl(var(--ai-pulse) / <alpha-value>)",
+        },
+        emotion: {
+          serious: "hsl(215 100% 60% / <alpha-value>)",
+          excited: "hsl(30 100% 60% / <alpha-value>)",
+          calm: "hsl(270 80% 65% / <alpha-value>)",
+        },
       },
       fontFamily: {
         sans: ["var(--font-sans)"],

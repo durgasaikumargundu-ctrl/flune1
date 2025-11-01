@@ -53,14 +53,16 @@ export default function ChatPage() {
 
     const initConversation = async () => {
       try {
-        const response = await fetch(`/api/conversations/${userId}`);
-        const conversations = await response.json();
+        const { apiRequest } = await import("@/lib/queryClient");
+        
+        const conversationsResponse = await apiRequest("GET", `/api/conversations/${userId}`);
+        const conversations = await conversationsResponse.json();
         
         if (conversations.length > 0) {
           const latest = conversations[0];
           setConversationId(latest.id);
           
-          const messagesResponse = await fetch(`/api/conversations/${latest.id}/messages`);
+          const messagesResponse = await apiRequest("GET", `/api/conversations/${latest.id}/messages`);
           const loadedMessages = await messagesResponse.json();
           
           setMessages(loadedMessages.map((m: any) => ({
@@ -71,13 +73,8 @@ export default function ChatPage() {
             timestamp: new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           })));
         } else {
-          const createResponse = await fetch("/api/conversations", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              userId,
-              title: "New Conversation",
-            }),
+          const createResponse = await apiRequest("POST", "/api/conversations", {
+            title: "New Conversation",
           });
           const newConversation = await createResponse.json();
           setConversationId(newConversation.id);
@@ -92,19 +89,31 @@ export default function ChatPage() {
         }
       } catch (error) {
         console.error("Failed to load conversation:", error);
+        toast({
+          title: "Error",
+          description: "Failed to load conversation. Please try refreshing the page.",
+          variant: "destructive",
+        });
       }
     };
 
     initConversation();
-  }, [userId, managerName]);
+  }, [userId, managerName, toast]);
 
   // Setup Socket.io connection
   useEffect(() => {
-    socketRef.current = io();
+    const setupSocket = async () => {
+      const user = (await import("@/lib/firebase")).auth.currentUser;
+      if (!user) return;
 
-    socketRef.current.on("emotion-detected", ({ emotion }) => {
-      setCurrentEmotion(emotion);
-    });
+      const token = await user.getIdToken();
+      socketRef.current = io({
+        auth: { token },
+      });
+
+      socketRef.current.on("emotion-detected", ({ emotion }) => {
+        setCurrentEmotion(emotion);
+      });
 
     socketRef.current.on("assistants-activated", ({ assistants: activatedAssistants }) => {
       const assistantStates: AssistantState[] = activatedAssistants.map((type: string) => ({
@@ -146,16 +155,19 @@ export default function ChatPage() {
       setCurrentEmotion("calm");
     });
 
-    socketRef.current.on("error", ({ message }) => {
-      toast({
-        title: "Error",
-        description: message,
-        variant: "destructive",
+      socketRef.current.on("error", ({ message }) => {
+        toast({
+          title: "Error",
+          description: message,
+          variant: "destructive",
+        });
+        setIsProcessing(false);
+        setAssistants([]);
+        setCurrentEmotion("calm");
       });
-      setIsProcessing(false);
-      setAssistants([]);
-      setCurrentEmotion("calm");
-    });
+    };
+
+    setupSocket();
 
     return () => {
       socketRef.current?.disconnect();

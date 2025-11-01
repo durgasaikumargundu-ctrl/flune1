@@ -2,6 +2,8 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { Server as SocketIOServer } from "socket.io";
 import { storage } from "./storage";
+import { authenticateRequest, type AuthRequest } from "./middleware";
+import { verifyIdToken } from "./firebase-admin";
 import { 
   analyzeEmotion, 
   delegateToAssistants, 
@@ -23,13 +25,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // User routes
-  app.post("/api/users", async (req, res) => {
+  app.post("/api/users", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      const { id, email, displayName } = req.body;
+      const { displayName } = req.body;
+      const uid = req.user!.uid;
+      const email = req.user!.email!;
       
       let user = await storage.getUserByEmail(email);
       if (!user) {
-        user = await storage.createUser({ id, email, displayName, managerName: null });
+        user = await storage.createUser({ id: uid, email, displayName, managerName: null });
       }
       
       res.json(user);
@@ -38,9 +42,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/users/:userId", async (req, res) => {
+  app.get("/api/users/:userId", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      const user = await storage.getUser(req.params.userId);
+      const userId = req.user!.uid;
+      const user = await storage.getUser(userId);
       if (!user) {
         return res.status(404).json({ error: "User not found" });
       }
@@ -50,10 +55,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/users/:userId/manager-name", async (req, res) => {
+  app.patch("/api/users/:userId/manager-name", authenticateRequest, async (req: AuthRequest, res) => {
     try {
+      const userId = req.user!.uid;
       const { managerName } = req.body;
-      await storage.updateUserManagerName(req.params.userId, managerName);
+      await storage.updateUserManagerName(userId, managerName);
       res.json({ success: true });
     } catch (error: any) {
       res.status(400).json({ error: error.message });
@@ -61,18 +67,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Conversation routes
-  app.get("/api/conversations/:userId", async (req, res) => {
+  app.get("/api/conversations/:userId", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      const conversations = await storage.getConversationsByUserId(req.params.userId);
+      const userId = req.user!.uid;
+      const conversations = await storage.getConversationsByUserId(userId);
       res.json(conversations);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
     }
   });
 
-  app.post("/api/conversations", async (req, res) => {
+  app.post("/api/conversations", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      const data = insertConversationSchema.parse(req.body);
+      const userId = req.user!.uid;
+      const data = insertConversationSchema.parse({ ...req.body, userId });
       const conversation = await storage.createConversation(data);
       res.json(conversation);
     } catch (error: any) {
@@ -80,9 +88,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/conversations/:conversationId/messages", async (req, res) => {
+  app.get("/api/conversations/:conversationId/messages", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      const messages = await storage.getMessagesByConversationId(req.params.conversationId);
+      const userId = req.user!.uid;
+      const conversationId = req.params.conversationId;
+      
+      // Verify conversation belongs to user
+      const conversation = await storage.getConversation(conversationId);
+      if (!conversation || conversation.userId !== userId) {
+        return res.status(403).json({ error: "Forbidden: You don't have access to this conversation" });
+      }
+      
+      const messages = await storage.getMessagesByConversationId(conversationId);
       res.json(messages);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
@@ -90,9 +107,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Memory routes
-  app.get("/api/memories/:userId", async (req, res) => {
+  app.get("/api/memories/:userId", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      const memories = await storage.getMemoriesByUserId(req.params.userId);
+      const userId = req.user!.uid;
+      const memories = await storage.getMemoriesByUserId(userId);
       res.json(memories);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
@@ -100,18 +118,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Project routes
-  app.get("/api/projects/:userId", async (req, res) => {
+  app.get("/api/projects/:userId", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      const projects = await storage.getProjectsByUserId(req.params.userId);
+      const userId = req.user!.uid;
+      const projects = await storage.getProjectsByUserId(userId);
       res.json(projects);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
     }
   });
 
-  app.post("/api/projects", async (req, res) => {
+  app.post("/api/projects", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      const data = insertProjectSchema.parse(req.body);
+      const userId = req.user!.uid;
+      const data = insertProjectSchema.parse({ ...req.body, userId });
       const project = await storage.createProject(data);
       res.json(project);
     } catch (error: any) {
@@ -119,23 +139,56 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.patch("/api/projects/:projectId", async (req, res) => {
+  app.patch("/api/projects/:projectId", authenticateRequest, async (req: AuthRequest, res) => {
     try {
-      await storage.updateProject(req.params.projectId, req.body);
+      const userId = req.user!.uid;
+      const projectId = req.params.projectId;
+      
+      // Verify project belongs to user
+      const project = await storage.getProject(projectId);
+      if (!project || project.userId !== userId) {
+        return res.status(403).json({ error: "Forbidden: You don't have access to this project" });
+      }
+      
+      await storage.updateProject(projectId, req.body);
       res.json({ success: true });
     } catch (error: any) {
       res.status(400).json({ error: error.message });
     }
   });
 
-  // Socket.io for real-time AI chat
+  // Socket.io for real-time AI chat with authentication
+  io.use(async (socket, next) => {
+    try {
+      const token = socket.handshake.auth.token;
+      if (!token) {
+        return next(new Error("Authentication required"));
+      }
+
+      const decodedToken = await verifyIdToken(token);
+      socket.data.userId = decodedToken.uid;
+      socket.data.email = decodedToken.email;
+      next();
+    } catch (error) {
+      next(new Error("Invalid authentication token"));
+    }
+  });
+
   io.on("connection", (socket) => {
-    console.log("Client connected:", socket.id);
+    const userId = socket.data.userId;
+    console.log("Client connected:", socket.id, "User:", userId);
 
     socket.on("chat-message", async (data) => {
-      const { userId, conversationId, userMessage, managerName } = data;
+      const { conversationId, userMessage, managerName } = data;
 
       try {
+        // Verify conversation belongs to authenticated user
+        const conversation = await storage.getConversation(conversationId);
+        if (!conversation || conversation.userId !== userId) {
+          socket.emit("error", { message: "Unauthorized access to conversation" });
+          return;
+        }
+
         // Get user memories for context
         const memories = await storage.getMemoriesByUserId(userId);
         const memoryContext = memories.map(m => m.fact).join(". ");

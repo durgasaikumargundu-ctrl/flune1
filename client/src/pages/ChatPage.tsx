@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation, Link } from "wouter";
 import ParticleBackground from "@/components/ParticleBackground";
 import ChatMessage from "@/components/ChatMessage";
@@ -8,6 +8,10 @@ import TypingIndicator from "@/components/TypingIndicator";
 import ThemeToggle from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { FolderKanban, LogOut } from "lucide-react";
+import { io, Socket } from "socket.io-client";
+import { useQuery } from "@tanstack/react-query";
+import { logout } from "@/lib/firebase";
+import { useToast } from "@/hooks/use-toast";
 
 type Message = {
   role: "user" | "manager";
@@ -26,25 +30,141 @@ type AssistantState = {
 
 export default function ChatPage() {
   const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const userId = localStorage.getItem("nexar-user-id");
   const managerName = localStorage.getItem("nexar-manager-name") || "Nexar";
-  
-  //TODO: remove mock functionality - load messages from Firebase
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      role: "manager",
-      content: `Hi! I'm **${managerName}**, your personal AI manager. I coordinate a team of specialized AI assistants to help you accomplish any task. Just tell me what you need!`,
-      emotion: "excited",
-      assistants: [],
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    },
-  ]);
-  
+  const socketRef = useRef<Socket | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [assistants, setAssistants] = useState<AssistantState[]>([]);
   const [currentEmotion, setCurrentEmotion] = useState<"serious" | "excited" | "calm">("calm");
 
+  // Redirect if not authenticated
+  useEffect(() => {
+    if (!userId) {
+      setLocation("/");
+    }
+  }, [userId, setLocation]);
+
+  // Create or load conversation
+  useEffect(() => {
+    if (!userId) return;
+
+    const initConversation = async () => {
+      try {
+        const response = await fetch(`/api/conversations/${userId}`);
+        const conversations = await response.json();
+        
+        if (conversations.length > 0) {
+          const latest = conversations[0];
+          setConversationId(latest.id);
+          
+          const messagesResponse = await fetch(`/api/conversations/${latest.id}/messages`);
+          const loadedMessages = await messagesResponse.json();
+          
+          setMessages(loadedMessages.map((m: any) => ({
+            role: m.role,
+            content: m.content,
+            emotion: m.emotion,
+            assistants: m.assistants,
+            timestamp: new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          })));
+        } else {
+          const createResponse = await fetch("/api/conversations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              userId,
+              title: "New Conversation",
+            }),
+          });
+          const newConversation = await createResponse.json();
+          setConversationId(newConversation.id);
+          
+          setMessages([{
+            role: "manager",
+            content: `Hi! I'm **${managerName}**, your personal AI manager. I coordinate a team of specialized AI assistants to help you accomplish any task. Just tell me what you need!`,
+            emotion: "excited",
+            assistants: [],
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          }]);
+        }
+      } catch (error) {
+        console.error("Failed to load conversation:", error);
+      }
+    };
+
+    initConversation();
+  }, [userId, managerName]);
+
+  // Setup Socket.io connection
+  useEffect(() => {
+    socketRef.current = io();
+
+    socketRef.current.on("emotion-detected", ({ emotion }) => {
+      setCurrentEmotion(emotion);
+    });
+
+    socketRef.current.on("assistants-activated", ({ assistants: activatedAssistants }) => {
+      const assistantStates: AssistantState[] = activatedAssistants.map((type: string) => ({
+        type: type as any,
+        status: "idle" as const,
+        progress: 0,
+        statusText: "Initializing...",
+      }));
+      setAssistants(assistantStates);
+    });
+
+    socketRef.current.on("assistant-progress", ({ assistant, status, progress }) => {
+      setAssistants((prev) =>
+        prev.map((a) =>
+          a.type === assistant
+            ? {
+                ...a,
+                status,
+                progress,
+                statusText: status === "working" ? "Processing..." : "Complete",
+              }
+            : a
+        )
+      );
+    });
+
+    socketRef.current.on("manager-response", ({ content, emotion, assistants: usedAssistants }) => {
+      const managerMessage: Message = {
+        role: "manager",
+        content,
+        emotion,
+        assistants: usedAssistants,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      
+      setMessages((prev) => [...prev, managerMessage]);
+      setIsProcessing(false);
+      setAssistants([]);
+      setCurrentEmotion("calm");
+    });
+
+    socketRef.current.on("error", ({ message }) => {
+      toast({
+        title: "Error",
+        description: message,
+        variant: "destructive",
+      });
+      setIsProcessing(false);
+      setAssistants([]);
+      setCurrentEmotion("calm");
+    });
+
+    return () => {
+      socketRef.current?.disconnect();
+    };
+  }, [toast]);
+
   const handleSend = async (message: string) => {
-    //TODO: remove mock functionality - implement real AI processing
+    if (!conversationId || !socketRef.current) return;
+
     const userMessage: Message = {
       role: "user",
       content: message,
@@ -54,45 +174,28 @@ export default function ChatPage() {
     setMessages((prev) => [...prev, userMessage]);
     setIsProcessing(true);
     setCurrentEmotion("serious");
-    
-    // Simulate assistant activation
-    const activeAssistants: AssistantState[] = [
-      { type: "Thinker", status: "working", progress: 0, statusText: "Analyzing request..." },
-      { type: "Writer", status: "working", progress: 0, statusText: "Preparing response..." },
-    ];
-    setAssistants(activeAssistants);
-    
-    // Simulate progress
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    setAssistants((prev) =>
-      prev.map((a) => ({ ...a, progress: 50, statusText: a.type === "Thinker" ? "Planning..." : "Drafting..." }))
-    );
-    
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    setAssistants((prev) =>
-      prev.map((a) => ({ ...a, status: "done", progress: 100, statusText: "Complete" }))
-    );
-    
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    
-    const managerResponse: Message = {
-      role: "manager",
-      content: `I've analyzed your request: "${message}". My team has collaborated to provide you with a comprehensive solution. The Thinker assistant planned the approach, while the Writer assistant crafted the response structure. Here's what we've prepared for you...`,
-      emotion: "calm",
-      assistants: ["Thinker", "Writer"],
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-    
-    setMessages((prev) => [...prev, managerResponse]);
-    setIsProcessing(false);
-    setAssistants([]);
-    setCurrentEmotion("calm");
+
+    socketRef.current.emit("chat-message", {
+      userId,
+      conversationId,
+      userMessage: message,
+      managerName,
+    });
   };
 
-  const handleLogout = () => {
-    //TODO: remove mock functionality - implement real logout
-    localStorage.removeItem("nexar-manager-name");
-    setLocation("/");
+  const handleLogout = async () => {
+    try {
+      await logout();
+      localStorage.removeItem("nexar-manager-name");
+      localStorage.removeItem("nexar-user-id");
+      setLocation("/");
+    } catch (error: any) {
+      toast({
+        title: "Logout Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    }
   };
 
   return (

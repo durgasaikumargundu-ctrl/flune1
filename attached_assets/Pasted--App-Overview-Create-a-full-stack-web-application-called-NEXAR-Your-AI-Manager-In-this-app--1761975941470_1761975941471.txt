@@ -1,0 +1,176 @@
+. App Overview
+
+Create a full-stack web application called “NEXAR — Your AI Manager.”
+In this app:
+
+The user creates an account (sign-up/login).
+
+After login, the app asks: “What do you want to name your manager?”
+
+The user enters a name (e.g. “Nexar”).
+
+Then, an animated Manager AI appears — glowing avatar, smooth chat bubble animations, voice replies.
+
+When the user asks something, the manager delegates tasks to AI assistants, each specializing in one area.
+
+The manager then gathers all assistant responses, merges them, and gives the final animated answer to the user.
+
+🔷 2. Manager and Assistant System
+
+The system should simulate teamwork between AIs:
+
+Manager AI: Main controller. Reads the user’s request and decides which assistants to activate.
+
+Assistants:
+
+🧠 Thinker — analyzes questions, plans steps, does reasoning.
+
+📝 Writer — generates text, articles, reports, or responses.
+
+💻 Coder — writes or debugs code, creates snippets.
+
+🔍 Researcher — finds or summarizes factual info.
+
+🎨 Designer — generates creative ideas, UI/UX text, or color palettes.
+
+Flow Example:
+
+User says: “Create a short business plan.”
+
+Manager sends:
+
+To Thinker: plan structure
+
+To Writer: generate plan content
+
+To Researcher: find 3 market insights
+
+Each assistant returns their work.
+
+Manager merges everything and replies to user with voice + animation.
+
+🔷 3. Animations and UI Requirements
+
+Use React + Tailwind + Framer Motion to build a futuristic chat UI:
+
+Smooth chat message transitions
+
+Typing animation (three-dot loader while assistant replies)
+
+Glowing background with gradient animation (like AI energy flow)
+
+Animated Manager Avatar (using Lottie or 3D floating image)
+
+Assistants appear as small bubbles or icons below the manager while working
+
+When an assistant finishes, the bubble glows and fades away
+
+Add sound or voice using Web Speech API (text-to-speech and speech recognition)
+
+Add gentle particle effects (react-tsparticles) in background
+
+🔷 4. Backend and AI Integration
+
+Use Node.js + Express for backend, integrate OpenAI GPT API:
+
+One main route /manager → receives user input
+
+Manager logic:
+
+Parse intent
+
+Create sub-prompts for assistants
+
+Collect their responses (via parallel API calls)
+
+Merge results with summarization
+
+Send back final message to frontend
+
+Use WebSocket or Server-Sent Events for live streaming replies (for typing effect)
+
+🔷 5. Database & Auth
+
+Use Firebase or MongoDB to store:
+
+User account info
+
+Chat history (conversation logs)
+
+Assigned assistant tasks per user
+
+Manager name + personality settings
+
+Use Firebase Auth for login/signup with Google or email.
+
+🔷 6. Personality & Customization
+
+Allow user to customize their manager’s voice, theme color, and avatar mood (calm, funny, serious).
+
+The manager remembers user preferences (saved in DB).
+
+Each assistant can have a unique icon + tone of response.
+
+🔷 7. Design & Style
+
+The website design should look like a futuristic AI control center, with:
+
+Dark mode + neon accent colors (blue/purple)
+
+Glassmorphism panels
+
+3D-like floating chat bubbles
+
+Animated “energy pulse” lines connecting manager and assistants
+
+Responsive layout (desktop + mobile)
+
+🔷 8. Example User Flow
+
+User logs in → Names manager → “Hi, I’m Nexar, your personal AI manager.”
+
+User types “Plan a one-day trip to Hyderabad.”
+
+Nexar says (animated): “Let me ask my assistants.”
+
+Small assistant icons appear: Researcher (🛰️), Planner (🧠), Writer (📝).
+
+They “work” for 3 seconds (typing dots show progress).
+
+Nexar replies: “Here’s your travel plan,” shows a formatted response + voice output.
+
+Conversation is saved automatically.
+
+🔷 9. Extra Features (Optional)
+
+Add memory system so manager remembers user details.
+
+Add voice input so users can talk instead of typing.
+
+Add export chat to PDF option.
+
+Add AI emotions (animations change based on message tone).
+
+Add multi-tab workspace — different chat areas for projects.
+
+🔷 10. Output Request
+
+Generate the full folder structure with:
+
+/frontend (React app with animations and UI)
+
+/backend (Node/Express with AI logic)
+
+/database (Firebase or Mongo config)
+
+/public/assets (avatars, animations, icons)
+
+.env.example (API keys)
+
+Provide step-by-step setup instructions for running locally and deploying to Vercel or Render.
+
+🧩 Final Note for AI Builder:
+
+Focus on real-time animation + teamwork logic between manager and assistants.
+Make the UI feel alive, like talking to a team of AIs led by a professional manager.
+Ensure every response is streamed, animated, and saved for a futuristic user experience.
